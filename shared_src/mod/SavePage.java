@@ -11,7 +11,7 @@ import javax.microedition.rms.RecordStore;
 import main.GameMidlet;
 import x.*;
 
-/** Sao lưu / khôi phục toàn bộ dữ liệu nhân vật. */
+/** Sao lưu / khôi phục toàn bộ dữ liệu nhân vật (nội bộ + xuất/nhập file rời .nrosav). */
 public final class SavePage extends Page {
    private static final String NAME = "adminbk";
    /** Bản 0 là bản tự động trước khi khôi phục, 1..MAX do người chơi lưu. */
@@ -20,11 +20,19 @@ public final class SavePage extends Page {
    private static final int C_SAVE = 0;
    private static final int C_LOAD = 1;
    private static final int C_DELETE = 2;
+   private static final int C_EXPORT_FILE = 3;
+   static final int C_IMPORT_BYTES = 4;
+
+   private static final int ROW_SAVE = 0;
+   private static final int ROW_EXPORT = 1;
+   private static final int ROW_IMPORT = 2;
+   private static final int HEADER_ROWS = 3;
 
    /** long[]{ngăn, lúc lưu, sức mạnh, vàng, số món}; null = chưa đọc. */
    private static Vector metas;
    /** Tên nhân vật của từng bản, cùng thứ tự với metas. */
    private static Vector names;
+   private static byte[] pendingImport;
 
    static synchronized Vector metas() {
       if (metas == null) {
@@ -80,7 +88,7 @@ public final class SavePage extends Page {
 
    static String brief() {
       Vector v = metas();
-      return v.size() == 0 ? "Chưa có bản nào, nên lưu trước khi nghịch" : v.size() + " bản, mới nhất " + time(((long[])v.elementAt(0))[1]);
+      return v.size() == 0 ? "Lưu nội bộ & xuất file .nrosav ra ngoài" : v.size() + " bản, mới nhất " + time(((long[])v.elementAt(0))[1]);
    }
 
    private static int freeSlot() {
@@ -96,58 +104,131 @@ public final class SavePage extends Page {
       return -1;
    }
 
+   /** Gọi từ giao diện Android sau khi người chơi chọn file .nrosav trong popup. */
+   public static void triggerImportFromFile(byte[] fileBytes) {
+      if (fileBytes == null || fileBytes.length == 0) {
+         return;
+      }
+      pendingImport = fileBytes;
+      SavePage p = new SavePage();
+      Vector v = new Vector();
+      v.addElement(fileBytes);
+      p.ask(C_IMPORT_BYTES, 0, v);
+   }
+
+   static void requestImport(Page page, byte[] fileBytes) {
+      Vector v = new Vector();
+      v.addElement(fileBytes);
+      page.ask(C_IMPORT_BYTES, 0, v);
+   }
+
+   static void importFromBytes(x7cd p, byte[] fileBytes) {
+      try {
+         SaveFile.Parsed parsed = SaveFile.decode(fileBytes);
+         restoreRaw(p, parsed.raw, false);
+      } catch (Exception e) {
+         e.printStackTrace();
+         AdminBuff.say("Nhập file lỗi: " + e.getMessage());
+      }
+   }
+
    public String title() {
       return "SAO LƯU NHÂN VẬT";
    }
 
    public int size() {
-      return 1 + metas().size();
+      return HEADER_ROWS + metas().size();
    }
 
    private long[] at(int i) {
-      return i > 0 && i - 1 < metas().size() ? (long[])metas.elementAt(i - 1) : null;
+      return i >= HEADER_ROWS && i - HEADER_ROWS < metas().size() ? (long[])metas.elementAt(i - HEADER_ROWS) : null;
    }
 
    public int icon(int i) {
-      return i == 0 ? 400 : 518;
+      if (i == ROW_SAVE || i == ROW_EXPORT) {
+         return 400;
+      }
+      if (i == ROW_IMPORT) {
+         return 517;
+      }
+      return 518;
    }
 
    public String name(int i) {
+      if (i == ROW_SAVE) {
+         return "+ Sao lưu ngay (nội bộ)";
+      }
+      if (i == ROW_EXPORT) {
+         return "Xuất save ra file (.nrosav)";
+      }
+      if (i == ROW_IMPORT) {
+         return "Nhập save từ file (.nrosav)";
+      }
       long[] m = this.at(i);
-      return m == null ? "+ Sao lưu ngay" : (m[0] == 0L ? "Tự lưu " : "Bản ") + time(m[1]);
+      return (m[0] == 0L ? "Tự lưu " : "Bản ") + time(m[1]);
    }
 
    public String note(int i) {
-      long[] m = this.at(i);
-      if (m == null) {
+      if (i == ROW_SAVE) {
          int n = 0;
          for (int k = 0; k < metas().size(); k++) {
             n += ((long[])metas.elementAt(k))[0] > 0L ? 1 : 0;
          }
-         return "Đang có " + n + "/" + MAX + " bản";
+         return "Đang có " + n + "/" + MAX + " bản (trong máy)";
       }
-      return names.elementAt(i - 1) + ": SM " + Num.brief(m[2]) + ", vàng " + Num.brief(m[3]) + ", " + m[4] + " món";
+      if (i == ROW_EXPORT) {
+         return "Mở popup chọn thư mục, không mất khi update";
+      }
+      if (i == ROW_IMPORT) {
+         return "Chuyển save giữa Android và PC";
+      }
+      long[] m = this.at(i);
+      return names.elementAt(i - HEADER_ROWS) + ": SM " + Num.brief(m[2]) + ", vàng " + Num.brief(m[3]) + ", " + m[4] + " món";
    }
 
    public String side(int i) {
-      return i == 0 ? null : "Xóa";
+      return i < HEADER_ROWS ? null : "Xóa";
    }
 
    public void press(int i, boolean side) {
-      long[] m = this.at(i);
-      if (m == null) {
+      if (i == ROW_SAVE) {
          if (freeSlot() < 0) {
             BuffScr.note("Đã đủ " + MAX + " bản, hãy xóa bớt một bản cũ");
          } else {
             BuffScr.note("Đang sao lưu...");
             this.ask(C_SAVE, 0, null);
          }
-      } else if (side) {
+         return;
+      }
+      if (i == ROW_EXPORT) {
+         if (Host.it != null && (Host.it.hasFileDialog() || Host.it.hasFs())) {
+            BuffScr.note("Đang chuẩn bị file save...");
+            this.ask(C_EXPORT_FILE, 0, null);
+         } else {
+            BuffScr.note("Thiết bị này chưa hỗ trợ lưu file ra ngoài");
+         }
+         return;
+      }
+      if (i == ROW_IMPORT) {
+         if (Host.it != null && Host.it.hasFileDialog()) {
+            Host.it.importSaveFile();
+         } else if (Host.it != null && Host.it.hasFs()) {
+            BuffScr.openChild(new SaveFilePage(SaveFilePage.MODE_IMPORT, null, null));
+         } else {
+            BuffScr.note("Thiết bị này chưa hỗ trợ đọc file từ ngoài");
+         }
+         return;
+      }
+      long[] m = this.at(i);
+      if (m == null) {
+         return;
+      }
+      if (side) {
          if (this.sure((int)m[0] + 10, "xóa bản " + time(m[1]))) {
             this.ask(C_DELETE, (int)m[0], null);
          }
-      } else if (!names.elementAt(i - 1).equals(AdminBuff.player.x3u4_String)) {
-         BuffScr.note("Bản này của " + names.elementAt(i - 1) + ", hãy vào nhân vật đó rồi khôi phục");
+      } else if (!names.elementAt(i - HEADER_ROWS).equals(AdminBuff.player.x3u4_String)) {
+         BuffScr.note("Bản này của " + names.elementAt(i - HEADER_ROWS) + ", hãy vào nhân vật đó rồi khôi phục");
       } else if (this.sure((int)m[0], "quay về bản " + time(m[1]) + ". Game sẽ tự thoát, bạn mở lại là xong")) {
          this.ask(C_LOAD, (int)m[0], null);
       }
@@ -162,6 +243,19 @@ public final class SavePage extends Page {
             RecordStore.deleteRecordStore(NAME + k);
             drop(k);
             AdminBuff.say("Đã xóa bản sao lưu");
+         } else if (cmd == C_EXPORT_FILE) {
+            byte[] raw = current(p);
+            byte[] packed = SaveFile.encode(p, raw);
+            String fname = SaveFile.suggestFileName(p);
+            if (Host.it != null && Host.it.hasFileDialog()) {
+               Host.it.exportSaveFile(fname, packed);
+            } else if (Host.it != null && Host.it.hasFs()) {
+               BuffScr.openChild(new SaveFilePage(SaveFilePage.MODE_EXPORT, fname, packed));
+            }
+         } else if (cmd == C_IMPORT_BYTES) {
+            byte[] bytes = (list != null && list.size() > 0) ? (byte[])list.elementAt(0) : pendingImport;
+            pendingImport = null;
+            importFromBytes(p, bytes);
          } else {
             restore(p, k);
          }
@@ -171,7 +265,7 @@ public final class SavePage extends Page {
       }
    }
 
-   private static byte[] current(x7cd p) throws Exception {
+   static byte[] current(x7cd p) throws Exception {
       // Đưa trạng thái mới nhất (vị trí, máu, sức mạnh) vào bản lưu rồi mới chép
       x15f.x3u4_x15f().x3u4_Z();
       return xmf7.x3u4_aB(p);
@@ -258,19 +352,27 @@ public final class SavePage extends Page {
    }
 
    private static void restore(x7cd p, int k) throws Exception {
-      byte[] b = read(k);
+      restoreRaw(p, read(k), k == 0);
+   }
+
+   private static void restoreRaw(x7cd p, byte[] b, boolean skipAutoBackup) throws Exception {
       x7cd old = xmf7.xyhq_Z(b) ? xmf7.x3u4_x7cd(b) : null;
       if (old == null) {
          throw new Exception("bản sao lưu này không đọc được");
       }
       // Lưu lại hiện tại vào bản tự động, lỡ khôi phục nhầm vẫn quay lại được
-      if (k != 0) {
-         write(p, 0);
+      if (!skipAutoBackup && p != null) {
+         try {
+            write(p, 0);
+         } catch (Exception ignored) {
+         }
       }
       x15f s = x15f.x3u4_x15f();
       x7cd now = xmf7.x3u4_Z(s.x3u4_I, old) ? xmf7.x3u4_x7cd(s.x3u4_I) : null;
       if (now == null || now.x4qd_J != old.x4qd_J || !now.x3u4_String.equals(old.x3u4_String)) {
-         xmf7.x3u4_Z(s.x3u4_I, p);
+         if (p != null) {
+            xmf7.x3u4_Z(s.x3u4_I, p);
+         }
          throw new Exception("khôi phục không thành công, dữ liệu hiện tại vẫn giữ nguyên");
       }
       // Bỏ nhân vật đang chơi khỏi bộ nhớ để lúc thoát game không ghi đè lên bản vừa khôi phục

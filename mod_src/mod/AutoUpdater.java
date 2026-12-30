@@ -101,6 +101,7 @@ public final class AutoUpdater {
             final StringBuilder msg = new StringBuilder();
             msg.append("Phiên bản hiện tại: ").append(CURRENT_VERSION);
             msg.append("\nPhiên bản mới: ").append(tagName);
+            msg.append("\n\nLưu ý: Cài bản gốc từ GitHub sẽ ghi đè phần mod tùy chỉnh trong APK. Các file .nrosav bạn đã xuất trong Downloads/DragonBallOffline/ vẫn an toàn và không bị mất.");
             if (!body.isEmpty()) {
                 String notes = body.length() > 600 ? body.substring(0, 600) + "..." : body;
                 msg.append("\n\nNội dung:\n").append(notes);

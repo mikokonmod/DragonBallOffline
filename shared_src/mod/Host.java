@@ -56,4 +56,42 @@ public abstract class Host {
    public String pasteText() {
       return null;
    }
+
+   /** Bản có popup lưu/chọn file gốc của hệ điều hành (Android APK). */
+   public boolean hasFileDialog() {
+      return false;
+   }
+
+   /** Mở popup lưu file save ra ngoài. */
+   public void exportSaveFile(String suggestedName, byte[] data) {
+   }
+
+   /** Mở popup chọn file save để nhập vào. */
+   public void importSaveFile() {
+   }
+
+   /** Bản có hỗ trợ đọc/ghi thư mục qua JSR-75 FileConnection (J2ME PC / Android). */
+   public boolean hasFs() {
+      return false;
+   }
+
+   /** Danh sách thư mục gốc (vd: "C:/", "root1/", "SDCard/"). */
+   public Vector listRoots() {
+      return null;
+   }
+
+   /** Danh sách mục trong thư mục path (thư mục kết thúc bằng '/'). */
+   public Vector listDir(String path) {
+      return null;
+   }
+
+   /** Ghi mảng byte ra file đường dẫn tuyệt đối (dạng "C:/.../file.nrosav"). */
+   public boolean writeFile(String path, byte[] data) {
+      return false;
+   }
+
+   /** Đọc toàn bộ mảng byte từ file đường dẫn tuyệt đối. */
+   public byte[] readFile(String path) {
+      return null;
+   }
 }
